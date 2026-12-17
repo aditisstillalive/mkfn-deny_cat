@@ -112,6 +112,32 @@ function strokeShape(pts: Pt[], w: number, closed = false): Pt[][] {
   return out;
 }
 
+/** A rounded limb along pts whose radius tapers from r0 to r1 (union of discs and quads). */
+function limb(pts: Pt[], r0: number, r1: number): Pt[][] {
+  const out: Pt[][] = [], n = pts.length;
+  const rad = (i: number) => r0 + ((r1 - r0) * i) / (n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    const a = pts[i], b = pts[i + 1], ra = rad(i), rb = rad(i + 1);
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+    if (L < 1e-6) continue;
+    const nx = -dy / L, ny = dx / L;
+    out.push(orient([[a[0] + nx * ra, a[1] + ny * ra], [b[0] + nx * rb, b[1] + ny * rb], [b[0] - nx * rb, b[1] - ny * rb], [a[0] - nx * ra, a[1] - ny * ra]]));
+  }
+  pts.forEach((p, i) => out.push(circle(p[0], p[1], rad(i), 40)));
+  return out;
+}
+/** One side edge of a limb (side +1 / -1), from fraction t0 to the end, for inner contours. */
+function limbEdge(pts: Pt[], r0: number, r1: number, side: number, t0: number): Pt[] {
+  const n = pts.length, out: Pt[] = [];
+  for (let i = Math.floor(t0 * (n - 1)); i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    const r = r0 + ((r1 - r0) * i) / (n - 1);
+    out.push([pts[i][0] - (dy / L) * r * side, pts[i][1] + (dx / L) * r * side]);
+  }
+  return out;
+}
+
 // ---------- rasterizer: nonzero (or even-odd) scanline fill at S x S samples ----------
 function fill(polys: Pt[] | Pt[][], paint: Paint, alpha = 1, evenOdd = false) {
   const list: Pt[][] = typeof (polys as Pt[])[0][0] === "number" ? [polys as Pt[]] : (polys as Pt[][]);
@@ -190,16 +216,20 @@ const FONT: Record<string, string> = {
   "8": "01110100011000101110100011000101110", "0": "01110100011001110101110011000101110",
   " ": "00000000000000000000000000000000000", "█": "11111111111111111111111111111111111",
 };
-function text(str: string, x: number, y: number, px: number, color: Col, glow = 0) {
-  const dots: Pt[][] = [];
+function text(str: string, x: number, y: number, px: number, color: Col, glow = 0, edge?: Col) {
+  const dots: Pt[][] = [], rims: Pt[][] = [];
   let cx = x;
   for (const ch of str) {
     const g = FONT[ch] ?? FONT["?"];
     for (let r = 0; r < 7; r++)
       for (let c = 0; c < 5; c++)
-        if (g[r * 5 + c] === "1") dots.push(rrect(cx + c * px, y + r * px, px * 0.92, px * 0.92, px * 0.22));
+        if (g[r * 5 + c] === "1") {
+          dots.push(rrect(cx + c * px, y + r * px, px * 0.92, px * 0.92, px * 0.22));
+          rims.push(rrect(cx + c * px - px * 0.3, y + r * px - px * 0.3, px * 1.52, px * 1.52, px * 0.4));
+        }
     cx += px * 6;
   }
+  if (edge) fill(rims, edge);
   if (glow > 0) {
     const halo: Pt[][] = [];
     cx = x;
@@ -230,15 +260,13 @@ function background() {
   for (let x = 20; x < W; x += 64) fill(rrect(x, 0, 18, 640, 0), hex("#ffcf9a"), 0.05);
   // night window behind the cat's head
   fill(rrect(660, 20, 340, 270, 10), hex("#5a3422"));
-  fill(rrect(676, 36, 308, 238, 4), linear(0, 36, 0, 274, [[0, hex("#14204a")], [1, hex("#3b3f86")]]));
-  fill(circle(745, 92, 34), hex("#fff3c4"));
-  fill(circle(730, 85, 30), hex("#1a2552")); // crescent bite
-  for (const [sx, sy, r] of [[720, 70, 3], [790, 120, 2.4], [850, 60, 2.6], [960, 200, 2.2], [740, 200, 2]] as const)
-    fill(circle(sx, sy, r), hex("#fff6d8"));
-  fill(rrect(826, 36, 10, 238, 0), hex("#5a3422"));
-  fill(rrect(676, 150, 308, 10, 0), hex("#5a3422"));
-  // warm lamp glow over the right wall
-  fill(circle(1000, 380, 420), radial(1000, 380, 420, [[0, hex("#ffc27a", 0.45)], [1, hex("#ffc27a", 0)]]));
+  // a quiet, dark night sky so the halo and the "!" own this corner
+  fill(rrect(676, 36, 308, 238, 4), linear(0, 36, 0, 274, [[0, hex("#0b1030")], [1, hex("#1c1f4a")]]));
+  fill(circle(745, 92, 30), hex("#cfc49a"));
+  fill(circle(732, 86, 27), hex("#0e1434")); // crescent bite
+  for (const [sx, sy, r] of [[790, 120, 2], [850, 60, 2.2]] as const) fill(circle(sx, sy, r), hex("#b9b6a0"));
+  fill(rrect(826, 36, 10, 238, 0), hex("#4a2a1c"));
+  fill(rrect(676, 150, 308, 10, 0), hex("#4a2a1c"));
   // desk
   fill(rrect(-10, 560, W + 20, 480, 0), linear(0, 560, 0, 1024, [[0, hex("#7a4524")], [1, hex("#4a2612")]]));
   for (let i = 0; i < 9; i++)
@@ -258,7 +286,7 @@ function monitor() {
   text("REPORT_FINAL.TXT", 72, 70, 2.2, hex("#bfffe0"));
   for (const [i, c] of ["#ff6b5b", "#ffc94d", "#62d977"].entries()) fill(circle(536 + i * 18, 77, 6), hex(c));
   // gibberish
-  const lines = ["JJJJJJJJJJJJJJJJ", "ASDFGHJKL;;;;;;;", "MMMMMMMMMMMM,,,,", "PPPP[[[[]]]]]]]]"];
+  const lines = ["JJJJJJJJJJJJJJJJJ", "ASDF;;;;", "MMMMMMMMMMMMM,,", "PPPP[[[]]]]"];
   lines.forEach((ln, i) => text(ln, 78, 112 + i * 40, 4.6, C.phosphor, 1.1));
   // the alibi, typed big
   text("THE DOG", 84, 286, 8.6, hex("#ffe98a"), 1.1);
@@ -282,7 +310,8 @@ function kbPoint(u: number, v: number): Pt {
   return [top[0] + (bot[0] - top[0]) * vv, top[1] + (bot[1] - top[1]) * vv];
 }
 const COLS = 14, ROWS = 5;
-const PRESSED = new Set(["7,2", "8,2", "7,3", "6,2", "8,3"]);
+// the keys right under the guilty paw at (455, 858): columns 4-7, rows 2-3
+const PRESSED = new Set(["4,2", "5,2", "6,2", "7,2", "4,3", "5,3", "6,3", "7,3"]);
 function keyboard() {
   fill(ellipse(510, 1000, 520, 40), hex("#000000"), 0.35);
   fill([KB.tl, KB.tr, KB.br, KB.bl].map((p) => p) as Pt[], hex("#2b2d38"));
@@ -296,16 +325,24 @@ function keyboard() {
       const v0 = r / ROWS + pad * 2, v1 = (r + 1) / ROWS - pad * 2;
       const pressed = PRESSED.has(`${c},${r}`);
       const q = [kbPoint(u0, v0), kbPoint(u1, v0), kbPoint(u1, v1), kbPoint(u0, v1)] as Pt[];
-      const lift = pressed ? 2 : 9;
-      fill(q.map(([x, y]) => [x, y + 2] as Pt), hex("#9c968a"));
-      fill(q.map(([x, y], i) => [x + (i % 3 === 0 ? 3 : -3), y - lift + (i < 2 ? 3 : -3)] as Pt), pressed ? hex("#cfc9bc") : hex("#efebe2"));
+      const top = q.map(([x, y], i) => [x + (i % 3 === 0 ? 3 : -3), y - (pressed ? 0 : 9) + (i < 2 ? 3 : -3)] as Pt);
+      if (pressed) {
+        // sunk flush into the deck, in shadow
+        fill(q, hex("#14151b"));
+        fill(top, hex("#77715f"));
+      } else {
+        // solid skirt from the cap down to the deck, then the cap face
+        fill([top[0], top[1], q[1], q[2], q[3], q[0]], hex("#a39d90"));
+        fill([top[3], top[2], q[2], q[3]], hex("#8a8478"));
+        fill(top, hex("#efebe2"));
+      }
     }
   }
 }
 
 /** A white-socked paw seen from above: soft outline, three toe creases. */
 function paw(cx: number, cy: number, rx: number, ry: number, rot: number) {
-  fill(ellipse(cx, cy + 4, rx + 5, ry + 5, rot), hex("#b8794a"));
+  fill(ellipse(cx, cy, rx + 6, ry + 6, rot), C.line);
   fill(ellipse(cx, cy, rx, ry, rot), linear(0, cy - ry, 0, cy + ry, [[0, hex("#ffffff")], [1, hex("#f1dcc4")]]));
   const c = Math.cos(rot), s = Math.sin(rot);
   for (const k of [-0.42, 0, 0.42]) {
@@ -329,55 +366,77 @@ function bang(x: number, y: number, h: number, rot: number) {
 function cat() {
   // shadow on the keys
   fill(ellipse(700, 900, 250, 60), hex("#000000"), 0.3);
-  // tail wrapping round the front of the keyboard
-  const tail = path([890, 860], [[980, 830], [1000, 950], [880, 960]], [[800, 968], [720, 950], [640, 960]]);
-  stroke(tail, 72, C.line);
-  stroke(tail, 62, C.fur);
-  for (let i = 3; i < tail.length - 3; i += 8) stroke([tail[i], tail[i + 2]], 30, C.furDark, 0.7);
-  // body + haunches
+  // The guilty foreleg grows out of the LEFT shoulder; the other forearm is tucked under
+  // the chest. Their outlines go down first, under the body fill, so no contour line
+  // crosses a shoulder joint; only the parts outside the body keep a drawn edge.
+  const leg = cubic([585, 615], [550, 700], [505, 780], [462, 838], 28);
+  const arm = cubic([668, 770], [662, 800], [652, 830], [644, 862], 16);
   fill([ellipse(705, 800, 231, 146), ellipse(690, 650, 176, 206)], C.line);
+  fill(limb(leg, 50, 42), C.line);
+  // body + haunches
   fill([ellipse(705, 800, 225, 140), ellipse(690, 650, 170, 200)], C.fur);
+  // tucked forearm goes in before the bib, so its top end disappears under the chest fur
+  fill(limb(arm, 34, 36), C.fur);
   fill(ellipse(690, 640, 95, 140), linear(0, 520, 0, 780, [[0, C.cream], [1, C.furLight]]));
   for (const k of [0, 1, 2]) {
     stroke(cubic([520 + k * 14, 690 + k * 40], [560, 700 + k * 40], [570, 730 + k * 40], [560, 760 + k * 40]), 14, C.furDark, 0.8);
     stroke(cubic([890 - k * 14, 690 + k * 40], [850, 700 + k * 40], [840, 730 + k * 40], [850, 760 + k * 40]), 14, C.furDark, 0.8);
   }
-  // resting back foot
-  paw(870, 902, 74, 40, 0.05);
-  // the guilty front leg: a tapered limb from the shoulder down onto the keys
-  const leg = path([600, 600], [[560, 680], [500, 760], [420, 820]], [[440, 860], [480, 880], [500, 872]], [[560, 820], [620, 760], [680, 700]]);
-  stroke(leg, 11, C.line);
-  fill(leg, C.fur);
-  for (const t of [0.3, 0.5, 0.7]) {
-    const x = 600 + (430 - 600) * t, y = 640 + (830 - 640) * t;
-    stroke(cubic([x - 18, y - 30], [x - 4, y - 18], [x + 16, y - 6], [x + 34, y + 4]), 12, C.furDark, 0.8);
+  // green rim light from the monitor on the cat's screen side (replaces any warm glow);
+  // painted before the foreleg so the leg stays solid orange in front of it
+  const rim = linear(515, 0, 575, 0, [[0, hex("#7affc0", 0.3)], [1, hex("#7affc0", 0)]]);
+  fill([ellipse(690, 650, 170, 200), ellipse(705, 800, 225, 140)], rim);
+  // tail curls round the haunch and hides the hind foot, so only the two front paws show
+  const tail = path([900, 820], [[990, 820], [1010, 950], [880, 962]], [[800, 970], [730, 955], [690, 950]]);
+  stroke(tail, 74, C.line);
+  stroke(tail, 64, C.fur);
+  for (let i = 3; i < tail.length - 3; i += 8) stroke([tail[i], tail[i + 2]], 30, C.furDark, 0.7);
+  // the guilty foreleg: rounded, furry, banded
+  fill(limb(leg, 44, 36), C.fur);
+  stroke(limbEdge(leg, 44, 36, -1, 0.4), 6, C.line);
+  stroke(limbEdge(leg, 47, 39, 1, 0.18), 7, C.line);
+  for (const t of [0.42, 0.6, 0.78]) {
+    const i = Math.round(t * (leg.length - 1)), [x, y] = leg[i];
+    stroke(cubic([x - 30, y - 24], [x - 10, y - 12], [x + 10, y - 2], [x + 30, y + 8]), 11, C.furDark, 0.8);
   }
+  // the tucked forearm's contour, both sides, below the chest
+  stroke(limbEdge(arm, 34, 36, 1, 0.35), 6, C.line);
+  stroke(limbEdge(arm, 34, 36, -1, 0.35), 6, C.line);
   // impact marks around the paw
   for (const [a, l] of [[-2.7, 40], [-2.25, 48], [-1.8, 40], [2.9, 38], [2.45, 30]] as const) {
     const sx = 455 + Math.cos(a) * 92, sy = 858 + Math.sin(a) * 66;
     stroke([[sx, sy], [sx + Math.cos(a) * l, sy + Math.sin(a) * l]], 8, hex("#fff3c0"));
   }
   paw(455, 858, 70, 44, -0.15);
-  // letters popping off the pressed keys, arcing up to the screen
-  const pops: [string, number, number, number][] = [[";", 268, 770, 5], ["J", 300, 690, 6.5], ["K", 360, 618, 7], ["L", 250, 600, 5.5]];
-  for (const [ch, x, y, px] of pops) {
-    fill(rrect(x - px * 1.4, y - px * 1.4, px * 7.8, px * 9.8, px * 1.6), hex("#0b1f1c"), 0.85);
-    text(ch, x, y, px, C.phosphor, 1.3);
+  // glowing letters fly up off the pressed keys in one arc, from just above the paw to the screen
+  const arc = cubic([440, 800], [400, 700], [330, 610], [300, 490], 40);
+  for (let i = 2; i < arc.length; i += 3) fill(circle(arc[i][0], arc[i][1], 3), C.phosphor, 0.55);
+  const pops: [string, number, number][] = [[";", 0.12, 4.6], ["J", 0.38, 5.6], ["K", 0.63, 6.6], ["L", 0.88, 7.4]];
+  for (const [ch, t, px] of pops) {
+    const [x, y] = arc[Math.round(t * (arc.length - 1))];
+    fill(circle(x, y, px * 7), radial(x, y, px * 7, [[0, hex("#8dffb8", 0.45)], [1, hex("#8dffb8", 0)]]));
+    text(ch, x - px * 2.5, y - px * 3.5, px, C.phosphor, 1.4, hex("#0a3d26"));
   }
-  // other front paw, also on the keys
-  paw(640, 880, 66, 38, 0.08);
+  // the other front paw, at the end of the tucked forearm
+  paw(642, 882, 62, 36, 0.08);
 
   // ---- head ----
   const hx = 720, hy = 420;
-  // ears, flattened out sideways (guilty)
-  stroke([[562, 380], [560, 240], [660, 300]], 11, C.line, 1, true);
-  stroke([[878, 380], [880, 240], [780, 300]], 11, C.line, 1, true);
+  // ears flattened out sideways ("airplane ears": guilty), tips pointing out, not up
+  const earL: Pt[] = [[572, 352], [486, 262], [656, 292]];
+  const earR: Pt[] = earL.map(([x, y]) => [2 * hx - x, y] as Pt);
+  const inner = (e: Pt[]) => {
+    const cx = (e[0][0] + e[1][0] * 0.6 + e[2][0]) / 2.6, cy = (e[0][1] + e[1][1] * 0.6 + e[2][1]) / 2.6;
+    return e.map(([x, y]) => [cx + (x - cx) * 0.58, cy + (y - cy) * 0.58 + 6] as Pt);
+  };
+  for (const e of [earL, earR]) stroke(e, 11, C.line, 1, true);
   fill([ellipse(hx, hy, 178, 151), ellipse(hx, hy + 42, 198, 118)], C.line);
-  fill([[562, 380], [560, 240], [660, 300]], C.fur);
-  fill([[878, 380], [880, 240], [780, 300]], C.fur);
-  fill([[578, 360], [576, 272], [640, 310]], C.pink);
-  fill([[862, 360], [864, 272], [800, 310]], C.pink);
+  for (const e of [earL, earR]) {
+    fill(e, C.fur);
+    fill(inner(e), C.pink);
+  }
   fill([ellipse(hx, hy, 172, 145), ellipse(hx, hy + 42, 192, 112)], C.fur);
+  fill([ellipse(hx, hy, 172, 145), ellipse(hx, hy + 42, 192, 112)], linear(530, 0, 660, 0, [[0, hex("#7affc0", 0.3)], [1, hex("#7affc0", 0)]]));
   // forehead M stripes
   for (const dx of [-36, 0, 36]) stroke(cubic([hx + dx, 282], [hx + dx * 1.1, 300], [hx + dx * 0.9, 318], [hx + dx * 0.8, 334]), 14, C.furDark);
   stroke(cubic([544, 430], [570, 432], [590, 436], [604, 442]), 12, C.furDark);
@@ -396,23 +455,29 @@ function cat() {
     fill(circle(ex + 14, ey - 16, 13), hex("#ffffff"));
     fill(circle(ex - 12, ey + 22, 6), hex("#ffffff"));
   }
-  // worried eyebrows, inner ends raised
-  stroke(cubic([600, 352], [620, 340], [646, 330], [672, 324]), 9, C.ink);
-  stroke(cubic([840, 352], [820, 340], [794, 330], [768, 324]), 9, C.ink);
-  // nose + tiny "w" smile
+  // "who, me?" brows: the left one arched high in protest, the right one low and worried
+  stroke(cubic([602, 330], [616, 300], [646, 288], [676, 300]), 9, C.ink);
+  stroke(cubic([768, 330], [790, 324], [816, 332], [840, 350]), 9, C.ink);
+  // nose + a small tense, wobbly mouth
   fill([[hx - 14, hy + 50], [hx + 14, hy + 50], [hx, hy + 64]], C.pink);
-  stroke(path([hx - 24, hy + 78], [[hx - 18, hy + 88], [hx - 4, hy + 88], [hx, hy + 72]], [[hx + 4, hy + 88], [hx + 18, hy + 88], [hx + 24, hy + 78]]), 5, C.ink);
+  stroke([[hx, hy + 64], [hx, hy + 76]], 4, C.ink);
+  const wob: Pt[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24;
+    wob.push([hx - 22 + 44 * t, hy + 84 + Math.sin(t * Math.PI * 3) * 3.5 - Math.sin(t * Math.PI) * 2]);
+  }
+  stroke(wob, 5, C.ink);
   // whiskers
   for (const s of [-1, 1])
     for (const k of [0, 1, 2]) stroke(cubic([hx + s * 70, hy + 70 + k * 10], [hx + s * 130, hy + 60 + k * 14], [hx + s * 180, hy + 58 + k * 20], [hx + s * 230, hy + 56 + k * 28]), 3, C.cream, 0.9);
   // halo
   fill(ellipse(hx, 228, 120, 40), radial(hx, 228, 120, [[0, hex("#fff3a0", 0.5)], [1, hex("#fff3a0", 0)]]));
   stroke(ellipse(hx, 228, 92, 22, 0, 64), 12, C.gold, 1, true);
-  // sweat drop + startle marks: caught!
-  fill(path([900, 300], [[920, 330], [930, 350], [918, 366]], [[905, 380], [882, 366], [890, 340]]), hex("#8fd3ff"));
-  for (const [x0, y0, x1, y1] of [[900, 250, 924, 214], [918, 290, 958, 276], [610, 236, 592, 200]] as const)
-    stroke([[x0, y0], [x1, y1]], 9, hex("#fff3c0"));
-  bang(948, 110, 120, 0.18);
+  // sweat drop at the temple, below the ear; the red "!" up in the dark window: caught!
+  const drop = path([920, 362], [[938, 392], [946, 410], [934, 426]], [[921, 440], [898, 426], [906, 398]]);
+  stroke(drop, 6, hex("#1d5f8a"), 1, true);
+  fill(drop, hex("#8fd3ff"));
+  bang(930, 52, 128, 0.18);
 }
 
 // ---------- output: downsample + PNG ----------
