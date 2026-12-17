@@ -411,7 +411,7 @@ function cat() {
   // glowing letters fly up off the pressed keys in one arc, from just above the paw to the screen
   const arc = cubic([440, 800], [400, 700], [330, 610], [300, 490], 40);
   for (let i = 2; i < arc.length; i += 3) fill(circle(arc[i][0], arc[i][1], 3), C.phosphor, 0.55);
-  const pops: [string, number, number][] = [[";", 0.12, 4.6], ["J", 0.38, 5.6], ["K", 0.63, 6.6], ["L", 0.88, 7.4]];
+  const pops: [string, number, number][] = [[";", 0.18, 4.6], ["J", 0.38, 5.6], ["K", 0.63, 6.6], ["L", 0.88, 7.4]];
   for (const [ch, t, px] of pops) {
     const [x, y] = arc[Math.round(t * (arc.length - 1))];
     fill(circle(x, y, px * 7), radial(x, y, px * 7, [[0, hex("#8dffb8", 0.45)], [1, hex("#8dffb8", 0)]]));
@@ -423,7 +423,7 @@ function cat() {
   // ---- head ----
   const hx = 720, hy = 420;
   // ears flattened out sideways ("airplane ears": guilty), tips pointing out, not up
-  const earL: Pt[] = [[572, 352], [486, 262], [656, 292]];
+  const earL: Pt[] = [[572, 352], [480, 310], [656, 292]];
   const earR: Pt[] = earL.map(([x, y]) => [2 * hx - x, y] as Pt);
   const inner = (e: Pt[]) => {
     const cx = (e[0][0] + e[1][0] * 0.6 + e[2][0]) / 2.6, cy = (e[0][1] + e[1][1] * 0.6 + e[2][1]) / 2.6;
@@ -458,15 +458,10 @@ function cat() {
   // "who, me?" brows: the left one arched high in protest, the right one low and worried
   stroke(cubic([602, 330], [616, 300], [646, 288], [676, 300]), 9, C.ink);
   stroke(cubic([768, 330], [790, 324], [816, 332], [840, 350]), 9, C.ink);
-  // nose + a small tense, wobbly mouth
+  // nose + a small startled "o" mouth (caught!), no stem, no :3 dip
   fill([[hx - 14, hy + 50], [hx + 14, hy + 50], [hx, hy + 64]], C.pink);
-  stroke([[hx, hy + 64], [hx, hy + 76]], 4, C.ink);
-  const wob: Pt[] = [];
-  for (let i = 0; i <= 24; i++) {
-    const t = i / 24;
-    wob.push([hx - 22 + 44 * t, hy + 84 + Math.sin(t * Math.PI * 3) * 3.5 - Math.sin(t * Math.PI) * 2]);
-  }
-  stroke(wob, 5, C.ink);
+  fill(ellipse(hx, hy + 86, 12, 14), C.ink);
+  fill(ellipse(hx, hy + 89, 7, 8), hex("#d9566e"));
   // whiskers
   for (const s of [-1, 1])
     for (const k of [0, 1, 2]) stroke(cubic([hx + s * 70, hy + 70 + k * 10], [hx + s * 130, hy + 60 + k * 14], [hx + s * 180, hy + 58 + k * 20], [hx + s * 230, hy + 56 + k * 28]), 3, C.cream, 0.9);
